@@ -70,6 +70,14 @@
             daemon_reload: true
             scope: user
 
+    # Before the mount tasks: the share is found by name, so DNS has to be right
+    # before the mount units are (re)started.
+    - name: Set the DNS servers.
+      when: dns_servers is defined
+      become: true
+      block:
+        - ansible.builtin.include_tasks: tasks/set-dns.yml
+
     - name: Redeploy mount and DNS service files.
       become: true
       block:

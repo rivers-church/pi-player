@@ -1,0 +1,55 @@
+---
+# Replace the DNS servers on a statically configured device. Called from
+# maintenance.yml when dns_servers (a list) is defined in secrets.yml.
+#
+# install.sh writes a static device's network config to 20-static.network.
+# Devices on DHCP (20-ethernet.network only) take their DNS from the DHCP
+# server and are left alone.
+#
+# systemd-resolved sends queries to ONE of a link's DNS servers and sticks with
+# it until that server stops answering. A public resolver in the list (Quad9,
+# 1.1.1.1...) cannot resolve internal names such as klmfs.riverschurch.local, so
+# once resolved settles on it, the SMB share can no longer be found. Only list
+# servers that answer for internal AND external names.
+
+- name: Check that dns_servers is a non-empty list.
+  ansible.builtin.assert:
+    that:
+      - dns_servers is sequence
+      - dns_servers is not string
+      - dns_servers | length > 0
+    fail_msg: "dns_servers must be a list, e.g. [10.3.16.11, 10.3.16.1]"
+
+- name: Check for a static network config.
+  ansible.builtin.stat:
+    path: /etc/systemd/network/20-static.network
+  register: _static_network
+
+- name: Replace the DNS servers in the static network config.
+  when: _static_network.stat.exists
+  block:
+    # The DNS= lines are written as one contiguous run, so swap the whole run.
+    - name: Write the new DNS= lines.
+      ansible.builtin.replace:
+        path: /etc/systemd/network/20-static.network
+        regexp: '^(?:DNS=.*\n?)+'
+        replace: "{% for s in dns_servers %}DNS={{ s }}\n{% endfor %}"
+      register: _dns_conf
+
+    # networkd keeps the config it read at start-up, and would re-apply the old
+    # DNS servers on the next link event if it weren't told to re-read.
+    - name: Make networkd re-read its config.
+      ansible.builtin.command:
+        cmd: networkctl reload
+      when: _dns_conf.changed
+
+    # Apply to the running links now, so no reboot is needed. Every link networkd
+    # has configured gets it: one on a wired device, both wlan links on a Wi-Fi one.
+    - name: Apply the new DNS servers to the running links.
+      ansible.builtin.shell:
+        cmd: |
+          for link in $(networkctl list --no-legend | awk '$5 == "configured" {print $2}'); do
+            resolvectl dns "$link" {{ dns_servers | join(' ') }}
+          done
+          resolvectl flush-caches
+      when: _dns_conf.changed
