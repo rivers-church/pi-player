@@ -5,8 +5,9 @@
 #   ansible-playbook -i ansible/inventory.yml ansible/maintenance.yml \
 #     --extra-vars "@ansible/secrets.yml"
 #
-# By default this playbook updates system packages and the pi-player binary.
-# Set update_packages or update_piplayer to false in secrets.yml to skip either.
+# By default this playbook updates the Hyprland config, system packages and the
+# pi-player binary. Set update_hyprland_config, update_packages or
+# update_piplayer to false in secrets.yml to skip any of them.
 # All other tasks only run when their controlling variable is defined.
 #
 # See ansible/secrets.example.yml for all available variables.
@@ -19,6 +20,30 @@
     target_user: "{{ ansible_user }}"
 
   tasks:
+    # Before the package upgrade: Hyprland 0.57 no longer reads hyprland.conf,
+    # and without a hyprland.lua it writes an example one that never starts
+    # pi-player. Takes effect the next time Hyprland starts.
+    - name: Update the Hyprland config.
+      when: update_hyprland_config | default(true) | bool
+      become: true
+      block:
+        - name: Create Hyprland config directory.
+          ansible.builtin.file:
+            path: /home/{{ ansible_user }}/.config/hypr
+            state: directory
+            mode: '0755'
+            owner: "{{ ansible_user }}"
+            group: "{{ ansible_user }}"
+
+        - name: Copy hyprland.lua from this checkout, keeping a backup.
+          ansible.builtin.copy:
+            src: ../scripts/hyprland.lua
+            dest: /home/{{ ansible_user }}/.config/hypr/hyprland.lua
+            mode: '0644'
+            owner: "{{ ansible_user }}"
+            group: "{{ ansible_user }}"
+            backup: true
+
     - name: Update packages.
       when: update_packages | default(true) | bool
       become: true

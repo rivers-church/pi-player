@@ -251,6 +251,7 @@ ansible-playbook -i inventory.yml maintenance.yml \
 | Variable in `secrets.yml` | Effect |
 |---|---|
 | `mount_what`, `mount_where`, `mount_user`, `mount_password`, `mount_domain` | Add or update the SMB network mount |
+| `update_hyprland_config` | On by default: replaces `~/.config/hypr/hyprland.lua` with `scripts/hyprland.lua`, keeping a backup of the old file. Applies after a reboot |
 | `dns_servers` | Replace the DNS servers of statically configured devices (a list) |
 | `device_location` | Update the location label in the pi-player web interface |
 | `new_hostname` | Change the device hostname |
